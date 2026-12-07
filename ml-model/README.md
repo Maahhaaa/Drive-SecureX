@@ -24,7 +24,7 @@
 
 ## 🚗 About the Project
 
-**Drive-SecureX ML** is the machine learning core of **Drive-SecureX**, an Intrusion Detection System (IDS) built to detect cyber attacks on the **CAN Bus network** — the backbone communication protocol of modern vehicles. This module handles everything from raw CAN traffic to real-time-ready attack classification.
+**Drive-SecureX ML** is the machine learning core of **Drive-SecureX**, an Intrusion Detection System (IDS) built to detect cyber attacks on the **CAN Bus network** — the backbone communication protocol of modern vehicles. This module handles everything from raw CAN traffic to real-time-ready attack classification, and validates the trained model on three real production vehicles without retraining.
 
 <br/>
 
@@ -33,31 +33,62 @@
 <table align="center">
 <tr>
 <td align="center" width="200">🧹<br/><b>Data Preprocessing</b><br/><sub>Cleaning & structuring raw CAN traffic</sub></td>
-<td align="center" width="200">🧪<br/><b>Feature Engineering</b><br/><sub>13 selected features</sub></td>
+<td align="center" width="200">🧪<br/><b>Feature Engineering</b><br/><sub>6 transfer-safe features</sub></td>
 <td align="center" width="200">🤖<br/><b>Model Training</b><br/><sub>4 classifiers benchmarked</sub></td>
-<td align="center" width="200">🔁<br/><b>Cross-Vehicle Validation</b><br/><sub>Generalization testing</sub></td>
+<td align="center" width="200">🔁<br/><b>Cross-Vehicle Validation</b><br/><sub>3 real vehicles</sub></td>
 </tr>
 </table>
+
+### 🧪 The six transfer-safe features
+
+`ΔT_global` · `ΔT_same_id` · `ΔT_ratio` · `H_ID` (CAN ID Shannon entropy) · `PCR` (Payload Change Rate) · `ΔDLC` (DLC deviation)
+
+These measure *how* traffic changes (timing, identifier diversity, payload variation) rather than vehicle-specific identifiers or raw payload bytes, which is what makes them transfer across vehicles.
 
 ### 🧠 Classifiers
 
 | Model | Icon | Role |
 |---|---|---|
-| **XGBoost** | 🚀 | High-performance gradient boosting |
+| **XGBoost** | 🚀 | Selected model — best accuracy/latency/transfer balance |
+| **LightGBM** | 🌿 | Gradient-boosting baseline |
 | **Decision Tree (DT)** | 🌳 | Interpretable baseline |
-| **Support Vector Machine (SVM)** | 📐 | Margin-based classification |
-| **K-Nearest Neighbors (KNN)** | 📍 | Distance-based classification |
+| **LinearSVM** | 📐 | Margin-based linear baseline |
+
+> K-Nearest Neighbors (KNN) was also evaluated but screened out before cross-vehicle testing: its instance-based inference (~17.5 µs/frame, and >370 µs/frame with the full feature set) is too slow for a high-throughput bus.
 
 <br/>
 
-## 📊 Datasets
+## 📊 Results
 
 <div align="center">
 
-| Dataset | Purpose |
-|---|---|
-| 🗄️ **DSX CAN Dataset** | Train / Test |
-| 🚙 **Kia Soul — CAN-MIRGU Dataset** | Cross-vehicle Validation |
+| Dataset | Role | Accuracy | Macro-F1 |
+|---|---|---|---|
+| 🗄️ **CAN-DSX** (ICSim) | Train / held-out test | **99.84%** | 0.993 |
+| 🚙 **Kia Soul** (HCRL Car-Hacking) | Cross-vehicle transfer | **99.05%** | 0.961 |
+| 🚗 **Chevrolet Spark** (HCRL Survival) | Held-out | **98.70%** | 0.948 |
+| 🚘 **Hyundai** (HCRL Challenge 2020) | Held-out | **97.61%** | 0.713 |
+
+</div>
+
+- 5-fold purged cross-validation macro-F1: **0.993 ± 0.0003**
+- False-positive rate: **< 0.31%** on every dataset; leave-one-scenario-out mean FPR **0.001%**
+- End-to-end latency: **≈ 21 µs / frame** (18.47 µs feature engineering + 2.91 µs model) on a standardized cloud CPU
+
+> **Note on Hyundai:** its lower macro-F1 reflects a *masquerade* attack — fuzzing injected into legitimate identifiers with valid payloads. Change-based features cannot detect this class (fuzzing recall ≈ 0.10), which is an honest limitation addressed as future work (value-range features), not a false-alarm problem (its FPR stays at 0.11%).
+
+<br/>
+
+## 📂 Datasets
+
+<div align="center">
+
+| Dataset | Source | Purpose |
+|---|---|---|
+| 🗄️ **CAN-DSX** | ICSim (this work) | Train / Test |
+| 🚙 **Kia Soul** | HCRL Car-Hacking | Cross-vehicle transfer (configuration) |
+| 🚘 **Hyundai** | HCRL Car-Hacking Challenge 2020 | Held-out validation |
+| 🚗 **Chevrolet Spark** | HCRL Survival Analysis | Held-out validation |
 
 </div>
 
@@ -85,19 +116,19 @@
 
 ```mermaid
 flowchart TD
-    A([📦 Dataset]) --> B[🧹 Preprocessing]
-    B --> C[🧪 Feature Engineering & Selection<br/><i>13 Features</i>]
-    C --> D[✂️ Train / Test Split]
+    A([📦 CAN-DSX Dataset]) --> B[🧹 Preprocessing]
+    B --> C[🧪 Feature Engineering & Ablation<br/><i>candidate features → 6 transfer-safe</i>]
+    C --> D[✂️ Chronological Split + Purged CV]
     D --> E{🤖 Train Models}
     E --> F1[🚀 XGBoost]
-    E --> F2[🌳 Decision Tree]
-    E --> F3[📐 SVM]
-    E --> F4[📍 KNN]
+    E --> F2[🌿 LightGBM]
+    E --> F3[🌳 Decision Tree]
+    E --> F4[📐 LinearSVM]
     F1 --> G[📈 Model Evaluation]
     F2 --> G
     F3 --> G
     F4 --> G
-    G --> H([🚙 Validation on Kia Soul Dataset])
+    G --> H([🚙 Cross-Vehicle Validation<br/>Kia Soul · Hyundai · Chevrolet Spark])
 
     style A fill:#00C2CB,stroke:#00838a,color:#fff
     style H fill:#00C2CB,stroke:#00838a,color:#fff
